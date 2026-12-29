@@ -93,6 +93,21 @@ const SOUNDS=[
 ];
 const BY=Object.fromEntries(SOUNDS.map(s=>[s.id,s]));
 
+/* ---------- your own sounds: kept in IndexedDB so they play offline ---------- */
+const db=(()=>{let p;
+  const open=()=>p||(p=new Promise((res,rej)=>{const r=indexedDB.open('night-flight',1);
+    r.onupgradeneeded=()=>{r.result.createObjectStore('tracks',{keyPath:'id'});r.result.createObjectStore('data',{keyPath:'id'})};
+    r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}));
+  const tx=(st,mode,fn)=>open().then(d=>new Promise((res,rej)=>{const t=d.transaction(st,mode),q=fn(t.objectStore(st));
+    t.oncomplete=()=>res(q&&q.result);t.onerror=t.onabort=()=>rej(t.error)}));
+  return {all:st=>tx(st,'readonly',s=>s.getAll()),get:(st,id)=>tx(st,'readonly',s=>s.get(id)),
+          put:(st,v)=>tx(st,'readwrite',s=>s.put(v)),del:(st,id)=>tx(st,'readwrite',s=>s.delete(id))}})();
+let OWN=[];const ownUrls={};
+const isOwn=id=>id.startsWith('own:');
+const ownMeta=id=>OWN.find(t=>'own:'+t.id===id);
+async function ensureOwnUrl(id){const k=id.slice(4);if(ownUrls[k])return ownUrls[k];
+  const d=await db.get('data',k);if(!d)throw new Error('missing');return ownUrls[k]=URL.createObjectURL(new Blob([d.buf],{type:d.type}))}
+
 const rendered={};
 function get(id){
   if(rendered[id])return rendered[id];
@@ -121,23 +136,26 @@ const audio=$('#player');
 const isIOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const volCtl=!isIOS&&(()=>{try{const a=new Audio();a.volume=.5;return Math.abs(a.volume-.5)<.01}catch(e){return false}})();
 
-let sound=store.get('sound','brown');if(!BY[sound])sound='brown';
+let sound=store.get('sound','brown');if(!BY[sound]&&!isOwn(sound))sound='brown';
 let volume=store.get('vol',45),timerMin=store.get('timer',60),pattern=store.get('pattern','478');
 let playing=false,endAt=null,fadeK=1,bakeFade=1,swapping=false,curUrl=null,loadedKey='';
 
 const curve=v=>Math.pow(v/100,1.6);
 const bakedGain=()=>volCtl?1:curve(volume)*bakeFade;
-const keyNow=()=>sound+'|'+bakedGain().toFixed(3);
+const keyNow=()=>isOwn(sound)?sound:sound+'|'+bakedGain().toFixed(3);
+const soundName=()=>isOwn(sound)?(ownMeta(sound)?.name||'Your sound'):soundName();
+let genUrl=false;
 function applyVol(){if(volCtl)audio.volume=Math.max(0,Math.min(1,curve(volume)*fadeK))}
 
 function setSrc(keepTime){
-  const t=audio.currentTime,url=encode(get(sound),bakedGain()),old=curUrl;
-  swapping=true;audio.src=url;curUrl=url;loadedKey=keyNow();
+  const own=isOwn(sound),t=audio.currentTime,url=own?ownUrls[sound.slice(4)]:encode(get(sound),bakedGain()),old=curUrl,oldGen=genUrl;
+  swapping=true;audio.src=url;curUrl=url;genUrl=!own;loadedKey=keyNow();keepTime=keepTime&&!own;
   if(keepTime)audio.addEventListener('loadedmetadata',()=>{try{audio.currentTime=t%LOOP}catch(e){}},{once:true});
-  if(old)setTimeout(()=>URL.revokeObjectURL(old),4000);
+  if(old&&oldGen)setTimeout(()=>URL.revokeObjectURL(old),4000);
 }
 async function play(){
   bakeFade=1;fadeK=1;
+  if(isOwn(sound)&&!ownUrls[sound.slice(4)]){try{await ensureOwnUrl(sound)}catch(e){toast('That file is no longer here');selectSound('brown');}}
   if(loadedKey!==keyNow())setSrc(false);
   applyVol();
   try{await audio.play()}catch(e){swapping=false;toast('Tap play again to start sound');return}
@@ -153,7 +171,7 @@ audio.addEventListener('play',()=>{if(!playing&&!swapping){playing=true;armTimer
 
 function media(){
   if(!('mediaSession' in navigator))return;
-  try{navigator.mediaSession.metadata=new MediaMetadata({title:BY[sound].name,artist:'Night Flight',
+  try{navigator.mediaSession.metadata=new MediaMetadata({title:soundName(),artist:'Night Flight',
     artwork:[{src:'icon-192.png',sizes:'192x192',type:'image/png'},{src:'icon-512.png',sizes:'512x512',type:'image/png'}]});
     navigator.mediaSession.setActionHandler('play',play);navigator.mediaSession.setActionHandler('pause',pause);
     navigator.mediaSession.setActionHandler('stop',pause)}catch(e){}
@@ -168,7 +186,7 @@ function checkTimer(){
   if(left<=0){pause();toast('Sleep timer ended');return}
   if(left<FADE){
     if(volCtl){fadeK=left/FADE;applyVol()}
-    else{const step=Math.ceil(left/FADE*6)/6;if(step!==bakeFade){bakeFade=step;refresh()}}
+    else if(!isOwn(sound)){const step=Math.ceil(left/FADE*6)/6;if(step!==bakeFade){bakeFade=step;refresh()}}
   }
 }
 audio.addEventListener('timeupdate',checkTimer);
@@ -199,21 +217,67 @@ function cue(){
   const ph=$('#phase'),sub=$('#sub');
   if(bLabel){const left=Math.max(0,bStepEnd-Date.now());ph.textContent=bLabel;sub.textContent=Math.ceil(left/1000)+'';
     prog.style.strokeDashoffset=100*(left/bStepLen)}
-  else{ph.textContent=playing?BY[sound].name:'Ready when you are';sub.textContent=playing?'Playing':'Tap play to start'}
+  else{ph.textContent=playing?soundName():'Ready when you are';sub.textContent=playing?'Playing':'Tap play to start'}
 }
 
 /* ---------- sound cards ---------- */
 const box=$('#sounds');
-[...new Set(SOUNDS.map(s=>s.g))].forEach(g=>{
+const NOTE='<path d="M13 25.5V8.5l13-3v16"/><circle cx="9.5" cy="25.5" r="3.5"/><circle cx="22.5" cy="21.5" r="3.5"/><path d="M13 13l13-3" opacity=".5"/>';
+const card=s=>`<button class="sound" data-s="${s.id}" aria-pressed="${s.id===sound}"><svg viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${s.ico}</svg><b>${s.name}</b><small>${s.desc}</small>${s.badge?`<span class="badge">${s.badge}</span>`:''}${s.rm?`<span class="rm" role="button" tabindex="0" aria-label="Remove ${s.name}" data-rm="${s.id}">×</span>`:''}</button>`;
+const esc=t=>t.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const mins=d=>d?(d>=3600?`${Math.floor(d/3600)} h ${Math.round(d%3600/60)} min`:`${Math.max(1,Math.round(d/60))} min`):'';
+const mb=b=>(b/1048576).toFixed(b<1048576*10?1:0)+' MB';
+function renderCards(){
+  box.innerHTML='';
+  [...new Set(SOUNDS.map(s=>s.g))].forEach(g=>{const sec=document.createElement('div');sec.className='sg';
+    sec.innerHTML=`<h3>${g}</h3><div class="sounds">${SOUNDS.filter(s=>s.g===g).map(card).join('')}</div>`;box.appendChild(sec)});
   const sec=document.createElement('div');sec.className='sg';
-  sec.innerHTML=`<h3>${g}</h3><div class="sounds">${SOUNDS.filter(s=>s.g===g).map(s=>
-    `<button class="sound" data-s="${s.id}" aria-pressed="${s.id===sound}"><svg viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${s.ico}</svg><b>${s.name}</b><small>${s.desc}</small>${s.badge?`<span class="badge">${s.badge}</span>`:''}</button>`).join('')}</div>`;
-  box.appendChild(sec)});
-box.onclick=e=>{const b=e.target.closest('.sound');if(!b)return;
-  box.querySelectorAll('.sound').forEach(c=>c.setAttribute('aria-pressed',c===b));
-  sound=b.dataset.s;store.set('sound',sound);
+  sec.innerHTML=`<h3>Your sounds</h3><div class="sounds">${OWN.map(t=>card({id:'own:'+t.id,name:esc(t.name),desc:[mins(t.dur),mb(t.size)].filter(Boolean).join(' · '),ico:NOTE,rm:true})).join('')}
+    <label class="sound addcard" for="filePick"><svg viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M17 9v16M9 17h16"/></svg><b>Add your own</b><small>${OWN.length?'MP3, M4A, WAV':'Music or sounds from your phone'}</small></label></div>
+    <input type="file" id="filePick" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac" multiple hidden>`;
+  box.appendChild(sec);
+  $('#filePick').onchange=e=>{importFiles([...e.target.files]);e.target.value=''};
+  ownNote();
+}
+function ownNote(){$('#ownNote').hidden=!(isIOS&&isOwn(sound))}
+function selectSound(id){sound=id;store.set('sound',id);box.querySelectorAll('.sound[data-s]').forEach(c=>c.setAttribute('aria-pressed',c.dataset.s===id));ownNote()}
+let rmArm=null;
+box.onclick=async e=>{
+  const rm=e.target.closest('[data-rm]');
+  if(rm){e.preventDefault();e.stopPropagation();const id=rm.dataset.rm;
+    if(rmArm!==id){rmArm=id;rm.textContent='Remove?';rm.classList.add('armed');setTimeout(()=>{if(rmArm===id){rmArm=null;rm.textContent='×';rm.classList.remove('armed')}},3000);return}
+    rmArm=null;const k=id.slice(4);
+    if(sound===id){pause();selectSound('brown');loadedKey=''}
+    try{await db.del('data',k);await db.del('tracks',k)}catch(err){}
+    if(ownUrls[k]){URL.revokeObjectURL(ownUrls[k]);delete ownUrls[k]}
+    OWN=OWN.filter(t=>t.id!==k);renderCards();toast('Removed');return}
+  const b=e.target.closest('.sound[data-s]');if(!b)return;
+  selectSound(b.dataset.s);
   if(sound==='delta')toast('Use headphones for the binaural effect');
+  if(isOwn(sound)){try{await ensureOwnUrl(sound)}catch(err){toast('That file is no longer here');return}}
   if(playing)refresh();else play()};
+box.onkeydown=e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('[data-rm]'))e.target.click()};
+
+function probe(file){return new Promise(res=>{const u=URL.createObjectURL(file),a=new Audio();let done=false;
+  const fin=v=>{if(done)return;done=true;URL.revokeObjectURL(u);res(v)};
+  a.preload='metadata';a.onloadedmetadata=()=>fin(isFinite(a.duration)?a.duration:0);a.onerror=()=>fin(-1);setTimeout(()=>fin(0),4000);a.src=u})}
+async function importFiles(files){
+  if(!files.length)return;let added=0,last=null;
+  try{navigator.storage?.persist?.()}catch(e){}
+  for(const f of files){
+    const dur=await probe(f);if(dur<0){toast(`Can't play ${f.name} on this phone`);continue}
+    const id=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+    const meta={id,name:f.name.replace(/\.[^.]+$/,'').slice(0,60),size:f.size,dur,added:Date.now()};
+    try{await db.put('data',{id,buf:await f.arrayBuffer(),type:f.type||'audio/mpeg'});await db.put('tracks',meta)}
+    catch(e){toast(/quota/i.test(e&&e.name||'')?'Not enough space on this phone for that file':'Could not save that file');continue}
+    OWN.push(meta);added++;last='own:'+id}
+  if(added){renderCards();selectSound(last);toast(added>1?`Added ${added} sounds`:'Added. Tap play to listen')}
+}
+
+renderCards();
+db.all('tracks').then(list=>{OWN=(list||[]).sort((a,b)=>a.added-b.added);
+  if(isOwn(sound)&&!ownMeta(sound))sound='brown';renderCards();if(isOwn(sound))ensureOwnUrl(sound).catch(()=>{})})
+  .catch(()=>{if(isOwn(sound)){sound='brown';renderCards()}});
 
 /* ---------- ui ---------- */
 function fmt(d){return d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}
@@ -246,7 +310,7 @@ $('#timers').onclick=e=>{const b=e.target.closest('button');if(!b)return;press($
 
 selectBy($('#patterns'),'p',pattern);selectBy($('#timers'),'m',timerMin);
 volEl.value=volume;paintRange();
-setTimeout(()=>{try{get(sound)}catch(e){}},300);
+setTimeout(()=>{try{if(!isOwn(sound))get(sound)}catch(e){}},300);
 
 /* ---------- dim screen ---------- */
 let wake=null;
