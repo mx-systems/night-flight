@@ -1,6 +1,6 @@
 // Night Flight offline cache: app shell precached, Google Fonts cached on first use.
-const CACHE = 'night-flight-v2';
-const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'favicon-32.png'];
+const CACHE = 'night-flight-v3';
+const SHELL = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'favicon-32.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
