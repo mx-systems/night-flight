@@ -108,6 +108,18 @@ input[type=range]::-moz-range-progress{height:4px;border-radius:4px;background:v
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;border-radius:50%;background:var(--fg);margin-top:-8px;box-shadow:0 2px 8px rgba(0,0,0,.5)}
 input[type=range]::-moz-range-thumb{width:20px;height:20px;border:0;border-radius:50%;background:var(--fg)}
 
+.switch{appearance:none;border:0;background:transparent;color:var(--muted);font:600 12px var(--body);letter-spacing:.06em;text-transform:uppercase;
+  display:flex;align-items:center;gap:10px;cursor:pointer;padding:4px 0}
+.switch .knob{position:relative;width:44px;height:26px;border-radius:999px;background:var(--line);transition:background .25s}
+.switch .knob::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:var(--fg);transition:transform .25s;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+.switch[aria-checked="true"]{color:var(--amber)}
+.switch[aria-checked="true"] .knob{background:var(--amber-deep)}
+.switch[aria-checked="true"] .knob::after{transform:translateX(18px)}
+.breath-hint{margin:-4px 0 0 2px}
+.breath-off #patterns,.breath-off .breath-hint{opacity:.35;pointer-events:none}
+.breath-off .ring .prog{opacity:0}
+.breath-off .orb{transform:scale(.8)!important;transition-duration:1.2s!important}
+.ver{display:block;margin-top:8px;font-size:11px;color:var(--faint)}
 .seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:4px;gap:4px}
 .seg button{appearance:none;flex:1;min-width:0;border:0;background:transparent;color:var(--muted);font:500 14px var(--body);
   padding:10px 4px;border-radius:10px;cursor:pointer;font-variant-numeric:tabular-nums;transition:background .2s,color .2s;white-space:nowrap}
@@ -178,12 +190,12 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--amber);outline-
   </section>
 
   <section class="group" aria-labelledby="h-breath">
-    <div class="group-h"><h2 id="h-breath">Breathing guide</h2><span class="hint" id="breathHint">Inhale 4 · hold 7 · exhale 8</span></div>
+    <div class="group-h"><h2 id="h-breath">Breathing guide</h2><button class="switch" id="breathToggle" role="switch" aria-checked="true" aria-labelledby="h-breath"><span class="sw-label" id="breathState">On</span><span class="knob" aria-hidden="true"></span></button></div>
+    <p class="hint breath-hint" id="breathHint">Inhale 4 · hold 7 · exhale 8</p>
     <div class="seg" id="patterns">
       <button data-p="478" aria-pressed="true" class="accent">4·7·8</button>
       <button data-p="box" aria-pressed="false" class="accent">Box</button>
       <button data-p="slow" aria-pressed="false" class="accent">Slow 5·5</button>
-      <button data-p="off" aria-pressed="false">Off</button>
     </div>
   </section>
 
@@ -198,7 +210,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--amber);outline-
     </div>
   </section>
 
-  <p class="tips"><b>Before you board:</b> open this once with a connection and add it to your home screen. After that it runs fully offline. Sound keeps playing with the screen locked, or use <b>Dim screen</b> to keep the breathing guide. Delta waves need headphones.</p>
+  <p class="tips"><b>Before you board:</b> open this once with a connection and add it to your home screen. After that it runs fully offline. Sound keeps playing with the screen locked, or use <b>Dim screen</b> to keep the breathing guide. Delta waves need headphones.<span class="ver">Version 6</span></p>
 </main>
 
 <div class="dock"><button id="dim"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M20.5 14.6A8.5 8.5 0 0 1 9.4 3.5a.6.6 0 0 0-.8-.7A9.5 9.5 0 1 0 21.2 15.4a.6.6 0 0 0-.7-.8z"/></svg>Dim screen</button></div>
@@ -211,6 +223,6 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--amber);outline-
 <div class="toast" id="toast" role="status"></div>
 <audio id="player" loop preload="auto" playsinline></audio>
 
-<script src="app.js"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

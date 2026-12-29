@@ -177,15 +177,17 @@ audio.addEventListener('timeupdate',checkTimer);
 const P={
   '478':{hint:'Inhale 4 · hold 7 · exhale 8',steps:[['Breathe in',4,1],['Hold',7,1],['Breathe out',8,.72]]},
   'box':{hint:'Inhale · hold · exhale · hold, 4 s each',steps:[['Breathe in',4,1],['Hold',4,1],['Breathe out',4,.72],['Hold',4,.72]]},
-  'slow':{hint:'Inhale 5 · exhale 5, about 6 breaths a minute',steps:[['Breathe in',5,1],['Breathe out',5,.72]]},
-  'off':{hint:'Guide paused',steps:null}};
+  'slow':{hint:'Inhale 5 · exhale 5, about 6 breaths a minute',steps:[['Breathe in',5,1],['Breathe out',5,.72]]}};
+let breathOn=store.get('breathOn',pattern!=='off');
 if(!P[pattern])pattern='478';
 let bt=null,bi=0,bStepEnd=0,bStepLen=1,bLabel='';
 const orb=$('#orb'),bdot=$('#bdot'),prog=$('#prog');
 function setScale(s,sec){[orb,bdot].forEach(el=>{el.style.transitionDuration=reduce?'0s':sec+'s';el.style.transform=`scale(${el===bdot?s*1.8:s})`})}
 function breathe(){
   clearTimeout(bt);const p=P[pattern];$('#breathHint').textContent=p.hint;
-  if(!p.steps){setScale(.72,1.5);bLabel='';prog.style.strokeDashoffset=100;cue();return}
+  document.body.classList.toggle('breath-off',!breathOn);
+  const tg=$('#breathToggle');tg.setAttribute('aria-checked',breathOn);$('#breathState').textContent=breathOn?'On':'Off';
+  if(!breathOn){setScale(.8,1.2);bLabel='';prog.style.strokeDashoffset=100;cue();return}
   bi=0;step();
 }
 function step(){
@@ -237,6 +239,7 @@ function paintRange(){volEl.style.setProperty('--p',volume+'%');$('#volVal').tex
 volEl.oninput=()=>{volume=+volEl.value;store.set('vol',volume);paintRange();
   if(volCtl)applyVol();else{clearTimeout(vt);vt=setTimeout(()=>{if(loadedKey!==keyNow())refresh()},300)}};
 volEl.onchange=()=>{if(!volCtl){clearTimeout(vt);if(loadedKey!==keyNow())refresh()}};
+$('#breathToggle').onclick=()=>{breathOn=!breathOn;store.set('breathOn',breathOn);breathe()};
 $('#patterns').onclick=e=>{const b=e.target.closest('button');if(!b)return;press($('#patterns'),b);pattern=b.dataset.p;store.set('pattern',pattern);breathe()};
 $('#timers').onclick=e=>{const b=e.target.closest('button');if(!b)return;press($('#timers'),b);timerMin=+b.dataset.m;store.set('timer',timerMin);
   fadeK=1;applyVol();if(bakeFade!==1){bakeFade=1;refresh()}if(playing)armTimer();pills()};
@@ -277,5 +280,8 @@ new MutationObserver(()=>{if(bo.hidden)startStars()}).observe(bo,{attributes:tru
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&bo.hidden)startStars()});
 
 /* ---------- offline ---------- */
-if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker' in navigator&&location.protocol==='https:'){let reloaded=false;const hadCtl=!!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadCtl&&!reloaded&&!playing){reloaded=true;location.reload()}});
+  navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{r.update();
+    document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')r.update().catch(()=>{})})}).catch(()=>{})}
 })();

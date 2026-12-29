@@ -1,9 +1,9 @@
 // Night Flight offline cache: app shell precached, Google Fonts cached on first use.
-const CACHE = 'night-flight-v3';
-const SHELL = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'favicon-32.png'];
+const CACHE = 'night-flight-v6';
+const SHELL = ['./', 'index.html', 'app.js?v=6', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'favicon-32.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -32,9 +32,9 @@ self.addEventListener('fetch', e => {
   if (url.origin !== location.origin) return;
 
   // App files: network-first so updates arrive, cache when offline
-  e.respondWith(fetch(req).then(res => {
+  e.respondWith(fetch(req, { cache: 'no-cache' }).then(res => {
     const copy = res.clone();
     caches.open(CACHE).then(c => c.put(req, copy));
     return res;
-  }).catch(() => caches.match(req).then(r => r || caches.match('index.html'))));
+  }).catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || caches.match('index.html'))));
 });
